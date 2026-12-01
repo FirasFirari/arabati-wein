@@ -71,6 +71,7 @@ from carhunt.analyzer import (MAX_POST_IMAGES, Analyzer, _image_block,
                               _parse_verdict)
 from carhunt.config import DATA_DIR, load_config
 from carhunt.gemini import GeminiClient
+from carhunt.workersai import WorkersAIClient
 from carhunt.normalize import norm_chassis
 from carhunt.prefilter import identifier_hit
 
@@ -148,6 +149,12 @@ PRICES = {
     "gemini-3.7-flash": (1.50, 7.50, 0.375),
     "gemini-2.5-flash": (0.30, 2.50, 0.075),
     "gemini-2.5-flash-lite": (0.10, 0.40, 0.025),
+    # Cloudflare Workers AI, from developers.cloudflare.com/workers-ai/
+    # platform/pricing (read 2026-11-24): 9,091 / 27,273 Neurons per M at
+    # $0.011 per 1,000 Neurons. No cache discount is published, so cached
+    # input is metered at the full input rate. 10,000 Neurons a day are free,
+    # which is $0.11 on this meter: `--budget 0.11` = one free day.
+    "@cf/google/gemma-4-26b-a4b-it": (0.10, 0.30, 0.10),
 }
 
 
@@ -580,7 +587,7 @@ def main() -> None:
                          "6 posts, and the one disagreement was reading a "
                          "photographed VIN plate — not text. ~15x cheaper.")
     ap.add_argument("--provider",
-                    choices=("gemini", "openai"),
+                    choices=("gemini", "openai", "workersai"),
                     default="gemini",
                     help="which API answers. Everything downstream of the call "
                          "— grounding, identifier re-check, meter, DB writes — "
@@ -658,6 +665,14 @@ def main() -> None:
                      "gemini.api_key in config.yaml. Make a FREE key at "
                      "https://aistudio.google.com/apikey on a project "
                      "WITHOUT billing linked.")
+    if args.provider == "workersai":
+        # Second free-tier candidate — see carhunt/workersai.py.
+        analyzer.fallback = WorkersAIClient(cfg)
+        if not analyzer.fallback.available:
+            sys.exit("Workers AI is not configured — put a Cloudflare API "
+                     "token with the Workers AI permission in "
+                     "site/cloudflare_ai_token.txt or CLOUDFLARE_AI_TOKEN, "
+                     "and set workersai.enabled in config.yaml.")
     if not (analyzer.fallback and analyzer.fallback.available):
         sys.exit("OpenAI fallback is not configured (fallback.api_key).")
     if args.list_models:

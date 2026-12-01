@@ -97,17 +97,23 @@ class GeminiClient:
 
     name = "gemini"
 
-    def __init__(self, cfg: dict):
-        gm = (cfg.get("gemini") or {})
+    def __init__(self, cfg: dict, section: str = "gemini",
+                 env_key: str = "GEMINI_API_KEY", key: str | None = None,
+                 base_url: str | None = None):
+        # `section` lets another OpenAI-compatible free tier (Workers AI,
+        # see carhunt/workersai.py) reuse this client with its own config
+        # block, throttle and key instead of growing a copy of it.
+        gm = (cfg.get(section) or {})
+        self.name = section
         self.enabled = bool(gm.get("enabled", True)) and openai is not None
         self.model = gm.get("model", "gemini-3-flash")
         self.screen_model = gm.get("screen_model", self.model)
         self.max_output = int(gm.get("max_output_tokens", 60000))
         self.temperature = gm.get("temperature")  # omitted unless set
         self.effort = gm.get("effort")            # omitted unless set
-        self.base_url = gm.get("base_url") or BASE_URL
+        self.base_url = gm.get("base_url") or base_url or BASE_URL
         self._throttle = _Throttle(float(gm.get("rpm", 8)))
-        key = os.environ.get("GEMINI_API_KEY") or gm.get("api_key")
+        key = os.environ.get(env_key) or key or gm.get("api_key")
         self.client = None
         if self.enabled and key:
             self.client = openai.OpenAI(

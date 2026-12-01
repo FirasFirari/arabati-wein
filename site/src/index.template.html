@@ -290,6 +290,17 @@ details.sources li a:hover { text-decoration: underline; }
 @media (min-width: 560px) { .watch button { display: inline-block; width: auto; } }
 .watch button[disabled] { opacity: .55; cursor: not-allowed; }
 .watch-msg { margin-top: 10px; font-size: .92rem; }
+/* Shown once, right after a registration: the person has just been helped and
+   is the likeliest to pass the site on. */
+#watch-share { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+#watch-share p { margin: 0 0 4px; color: var(--ink); }
+#watch-share a {
+  display: block; margin-top: 12px; padding: 12px 20px; border-radius: 10px;
+  border: 1px solid var(--accent); line-height: 1.6;
+  background: var(--surface); color: var(--accent); font-weight: 600; text-decoration: none;
+  text-align: center;
+}
+@media (min-width: 560px) { #watch-share a { display: inline-block; } }
 .watch-msg.ok { color: var(--match); }
 .watch-msg.err { color: var(--danger); }
 .notice {
@@ -478,6 +489,15 @@ details.tl-more .tl { border-top: none; margin-top: 0; }
   <div id="watch-known" hidden>
     <p class="watch-msg ok" id="watch-known-msg"></p>
     <button type="button" id="watch-edit">أضف وصف العربة أو عدّل التسجيل · <span dir="ltr">Add details or update</span></button>
+    <div id="watch-share" hidden>
+      <p>
+        تعرف شخصاً فقد عربته؟ أرسل له الموقع، فقد يجد عربته هنا. ولا تنسنا من
+        صالح دعائك.
+        <span dir="ltr">Know someone who lost a vehicle? Send them the site; it
+        may help them find it. And keep us in your prayers.</span>
+      </p>
+      <a id="watch-share-wa" href="https://wa.me/" target="_blank" rel="noopener">أرسل الموقع على واتساب · <span dir="ltr">Send on WhatsApp</span></a>
+    </div>
   </div>
   <form id="watch-form" name="watch" method="POST"
         data-netlify="true" netlify-honeypot="bot-field">
@@ -1573,8 +1593,21 @@ function showKnownWatch(saved, justNow) {
     '<br>لم تكتب وصف العربة. النوع واللون والسنة تساعدنا على تمييز عربتك عن غيرها.' +
     '<br><span dir="ltr">You gave no description. Make, colour and year help us tell your vehicle from others.</span>';
   document.getElementById('watch-known-msg').innerHTML = ar + '<br><span dir="ltr">' + en + '</span>' + hint;
+  // The ask to pass the site on belongs to the moment of registering, not to
+  // every later visit that finds the number already saved.
+  const share = document.getElementById('watch-share');
+  if (share) share.hidden = !justNow;
   $known.hidden = false;
   $watchForm.hidden = true;
+}
+
+const $shareWa = document.getElementById('watch-share-wa');
+if ($shareWa) {
+  $shareWa.href = 'https://wa.me/?text=' + encodeURIComponent(
+    'موقع مجاني للبحث عن العربات المفقودة في السودان برقم الشاسي أو اللوحة. ' +
+    'وإن لم تجد عربتك، سجّل رقمها ليصلك تنبيه إذا ظهرت:\n' +
+    'https://mycarsd.online/?utm_source=whatsapp&utm_medium=forward&utm_campaign=registered');
+  $shareWa.addEventListener('click', () => track('watch_share'));
 }
 
 function hideWatch() { if ($watch) $watch.hidden = true; }

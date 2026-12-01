@@ -92,18 +92,23 @@ def reconcile(before: set[int]) -> int:
     for (pid,) in conn.execute("SELECT post_id FROM vehicles"):
         if pid in stored_by:
             stored_by[pid] += 1
+    from carhunt.db import expand_entry
     bad, claimed, stored = [], 0, 0
     ids = sorted(scored)
     for i in range(0, len(ids), 500):
         chunk = ids[i:i + 500]
         q = ",".join("?" * len(chunk))
-        for pid, c in conn.execute(
-                "SELECT id, COALESCE(json_array_length(json_extract(verdict,"
-                " '$.vehicles')), 0) FROM posts WHERE id IN"
+        for pid, vjson in conn.execute(
+                "SELECT id, json_extract(verdict, '$.vehicles') FROM posts WHERE id IN"
                 # free_pass copies a verdict onto a cross-posted duplicate but
                 # stores the rows only on the original: by design, not a loss
                 f" ({q}) AND COALESCE(json_extract(verdict, '$.tier'), '')"
                 " <> 'duplicate'", chunk):
+            # The store writes one row per identifier when a field holds
+            # several (db.expand_entry, 2026-11-25), so count the claim the
+            # same way: raw entries reported a false mismatch on 28-30 Nov.
+            c = sum(len(expand_entry(v)) if isinstance(v, dict) else 1
+                    for v in (json.loads(vjson) if vjson else []) or [])
             s = stored_by[pid]
             claimed += c
             stored += s
