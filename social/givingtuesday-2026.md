@@ -1,6 +1,11 @@
 # GivingTuesday, Tuesday 1 December 2026: three drafts
 
-Status: DRAFTS, written 2026-11-14, revised 2026-11-15 after the first confirmed recovery (watches
+Status 2026-12-01: Open Collective update and Facebook Page post (with first comment) PUBLISHED
+with refreshed numbers (103,034 chassis, 227,304 posts, 338 watches, 10 leads, 2 recoveries; the
+21 November Accent recovery added). LinkedIn post skipped at the owner's request. Texts below are
+the drafts as approved, not the published wording.
+
+Earlier status: DRAFTS, written 2026-11-14, revised 2026-11-15 after the first confirmed recovery (watches
 137 -> 172, recoveries 0 -> 1, one recovery sentence added to each). Nothing posted. Owner approves
 each before it goes out.
 Numbers are from `mycarsd.online/stats.json` generated 2026-11-12 (90,441 chassis, 199,117 posts,
