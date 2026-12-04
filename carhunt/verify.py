@@ -65,6 +65,10 @@ LOCK_STALE_S = 2 * 3600          # 12 groups x 300 s timeout is the worst honest
 AR_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩", "0123456789")
 VERDICTS_OK = ("possible sighting", "own post", "different car", "unclear")
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+# Without these every headless call loads the user's MCP servers and skills:
+# measured 2026-12-04, ~320,000 context tokens per call against ~9,000 with them.
+# The verifier uses neither (it runs with no tools, or Read only).
+LEAN_FLAGS = ("--strict-mcp-config", "--disable-slash-commands")
 MAX_ATTEMPTS = 3
 
 
@@ -465,7 +469,8 @@ def ask_claude(ev: dict, cfg: dict) -> dict:
                         "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
     prompt = PROMPT + json.dumps(ev, ensure_ascii=False, indent=1)
     r = subprocess.run([exe, "-p", "--output-format", "json", "--model", cfg["model"],
-                        "--tools", "", "--json-schema", SCHEMA, "--no-session-persistence"],
+                        "--tools", "", "--json-schema", SCHEMA, "--no-session-persistence",
+                        *LEAN_FLAGS],
                        input=prompt, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=env, cwd=PROJECT_ROOT, timeout=cfg["timeout_s"],
                        creationflags=NO_WINDOW)
@@ -866,7 +871,7 @@ def ask_claude_target(ev: dict, photo_paths: list[str], cfg: dict) -> dict:
         prompt = TARGET_PROMPT + json.dumps(ev, ensure_ascii=False, indent=1)
         r = subprocess.run([exe, "-p", "--output-format", "json", "--model", cfg["model"],
                             "--tools", "Read" if names else "", "--json-schema", TARGET_SCHEMA,
-                            "--no-session-persistence"],
+                            "--no-session-persistence", *LEAN_FLAGS],
                            input=prompt, capture_output=True, text=True, encoding="utf-8",
                            errors="replace", env=env, cwd=work, timeout=cfg["timeout_s"],
                            creationflags=NO_WINDOW)
