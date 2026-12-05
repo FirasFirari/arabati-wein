@@ -84,17 +84,45 @@ LOOP_SCRIPTS = {
 }
 
 
+# A hung PowerShell or schtasks must not hang the watchdog with it.
+CMD_TIMEOUT = 60
+
+
+def _run(cmd: list[str]):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=CMD_TIMEOUT)
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log(f"{cmd[0]} did not answer ({type(e).__name__})")
+        return None
+
+
 def loops_running(script: str) -> int:
     """How many cmd.exe restart loops for this script are alive. -1 when it cannot be told."""
-    r = subprocess.run(
+    r = _run(
         ["powershell", "-NoProfile", "-Command",
          "(Get-CimInstance Win32_Process -Filter \"name='cmd.exe'\" | Where-Object "
-         f"{{ $_.CommandLine -like '*{script}*' }} | Measure-Object).Count"],
-        capture_output=True, text=True)
+         f"{{ $_.CommandLine -like '*{script}*' }} | Measure-Object).Count"])
     try:
-        return int((r.stdout or "").strip())
+        return int((r.stdout or "").strip()) if r else -1
     except ValueError:
         return -1
+
+
+def kill_command(module: str) -> list[str]:
+    """PowerShell that stops the service's own python process and nothing else.
+
+    Until 2026-12-05 this matched ANY process whose command line mentioned the
+    module name: the intake bot's and the Facebook service's own .bat loops
+    (their file names contain it), an editor or a shell that happened to have the
+    name on its command line, and the PowerShell running the filter. Only
+    `python -m carhunt.<module>` is the service.
+    """
+    return ["powershell", "-NoProfile", "-Command",
+            "Get-CimInstance Win32_Process | Where-Object { $_.Name -match "
+            "'^pythonw?\\.exe$' -and $_.CommandLine -match "
+            f"'-m\\s+carhunt\\.{module}(\\s|$)' "
+            "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
+            "-ErrorAction SilentlyContinue }"]
 
 
 def restart(task_name: str, loops=None, run=None) -> None:
@@ -111,15 +139,16 @@ def restart(task_name: str, loops=None, run=None) -> None:
         "CarHunt Intake Bot": "intake_bot",
         "CarHunt Facebook Service": "fb_service",
     }[task_name]
-    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True))
-    run(["powershell", "-NoProfile", "-Command",
-         "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "
-         f"'*{module}*' "
-         "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
-         "-ErrorAction SilentlyContinue }"])
+    run = run or _run
+    run(kill_command(module))
     alive = (loops or loops_running)(LOOP_SCRIPTS[task_name])
     if alive > 0:
         log(f"{task_name}: {alive} restart loop(s) alive, python killed; not starting another")
+        return
+    if alive < 0:
+        # Not knowing is not zero. Starting a loop on a guess is how they stack,
+        # and the count fails exactly when the PC is already out of memory.
+        log(f"{task_name}: could not count restart loops; not starting one on a guess")
         return
     time.sleep(3)
     run(["schtasks", "/Run", "/TN", task_name])
@@ -177,8 +206,8 @@ def catch_up(now: float | None = None, run=None) -> list[str]:
     if paused():
         return []
     now = time.time() if now is None else now
-    run = run or (lambda task: subprocess.run(["schtasks", "/Run", "/TN", task],
-                                              capture_output=True).returncode)
+    run = run or (lambda task: getattr(_run(["schtasks", "/Run", "/TN", task]),
+                                       "returncode", "timeout"))
     state = _load_state()
     started, dirty = [], False
     for job, (task, max_hours) in JOBS.items():

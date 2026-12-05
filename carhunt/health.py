@@ -9,6 +9,7 @@ import datetime
 import json
 
 from .config import DATA_DIR
+from .fsutil import write_text_atomic
 
 HEALTH_DIR = DATA_DIR / "health"
 
@@ -20,8 +21,9 @@ def beat(name: str, detail: str = "") -> None:
         "at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "detail": detail,
     }
-    (HEALTH_DIR / f"{name}.json").write_text(
-        json.dumps(payload), encoding="utf-8")
+    # atomic: the watchdog reads this file, and a half-written one read as "no
+    # heartbeat" gets a healthy service restarted
+    write_text_atomic(HEALTH_DIR / f"{name}.json", json.dumps(payload))
 
 
 def age_seconds(name: str) -> float | None:

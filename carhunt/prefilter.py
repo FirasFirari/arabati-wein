@@ -10,6 +10,7 @@ Two jobs:
 import re
 
 from .aliases import ALIASES, normalize_ar
+from .gates import _fold
 from .normalize import digits_only, has_prose, norm_chassis
 
 # generic vehicle vocabulary (Arabic + English), beyond the model aliases
@@ -77,6 +78,10 @@ def is_relevant(text: str | None, image_paths: list[str] | None,
     return has_vehicle_words(text)
 
 
+_TOKEN = re.compile(r"[0-9A-Za-z]+")
+_GROUP_GAPS = (" ", "-", ".")
+
+
 def identifier_hit(text: str | None, car: dict) -> str | None:
     """Deterministic scan for the target car's own identifiers.
 
@@ -93,8 +98,13 @@ def identifier_hit(text: str | None, car: dict) -> str | None:
             tails.add(chassis[-n:])
     tails = {t for t in tails if len(t) >= 6}
 
+    # Fold first (2026-12-05): an invisible direction mark inside a number, or
+    # fullwidth digits, split the token and the target was not found. The gate
+    # folds the same way (gates._fold, fixed 2026-11-20); this scan did not.
+    text = _fold(text)
     # tokens = runs of alphanumerics as they actually appear in the post
-    tokens = [norm_chassis(t) for t in re.findall(r"[0-9A-Za-z٠-٩۰-۹]+", text)]
+    found = list(_TOKEN.finditer(text))
+    tokens = [norm_chassis(m.group()) for m in found]
     for token in tokens:
         if len(token) < 6:
             continue
@@ -102,6 +112,22 @@ def identifier_hit(text: str | None, car: dict) -> str | None:
             # a listed fragment is the tail of the full VIN, or vice versa
             if token == tail or token.endswith(tail) or tail.endswith(token):
                 return f"chassis {token} matches target tail {tail}"
+    # One number written in groups: "765 4321", "XXXBB9HE 5F7654321". Only two or
+    # three neighbours on the same line with ONE space, dash or dot between them,
+    # and only on a tail of 7+ characters: joining list entries invents numbers
+    # (see the docstring), and at 7 characters a chance match is one in ten million.
+    long_tails = [t for t in tails if len(t) >= 7]
+    for i in range(len(found) - 1):
+        joined = tokens[i]
+        for j in range(i + 1, min(i + 3, len(found))):
+            if (text[found[j - 1].end():found[j].start()] not in _GROUP_GAPS
+                    or not any(ch.isdigit() for ch in tokens[j])):
+                break
+            joined += tokens[j]
+            for tail in long_tails:
+                if joined == tail or joined.endswith(tail):
+                    return (f"chassis {joined} (written in groups) matches target "
+                            f"tail {tail}")
 
     # the config plate reads like "12345 / خ1 (Khartoum private)"; take the
     # first long digit run so the region letter's digit isn't absorbed

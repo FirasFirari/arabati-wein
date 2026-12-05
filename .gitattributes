@@ -1,1 +1,3 @@
 site/src/*.html text eol=lf
+# cmd.exe mis-finds labels in LF-only batch files once they pass 512 bytes
+*.bat text eol=crlf
