@@ -116,7 +116,16 @@ async def main() -> None:
     client = TelegramClient(tg["session_name"], tg["api_id"], tg["api_hash"])
     await client.start()
 
-    channels = [await client.get_entity(c) for c in tg["channels"]]
+    # One channel that was renamed or deleted must not take the whole monitor down
+    # (2026-12-02 to 12-05: "@sudan_car" stopped resolving and every start died here).
+    channels = []
+    for c in tg["channels"]:
+        try:
+            channels.append(await client.get_entity(c))
+        except Exception as e:
+            print(f"SKIPPED channel {c}: cannot be resolved ({type(e).__name__}: {e})")
+    if not channels:
+        sys.exit("None of the configured channels could be resolved; nothing to monitor")
 
     # live updates only arrive for channels the account has joined
     from telethon.tl.functions.channels import JoinChannelRequest

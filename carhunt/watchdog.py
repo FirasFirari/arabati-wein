@@ -75,22 +75,54 @@ def alert(text: str) -> None:
         log(f"could not send alert: {e}")
 
 
-def restart(task_name: str) -> None:
-    """Kill the stuck python process, then let the scheduled task relaunch."""
+# Each service runs inside a .bat restart loop (scripts/run_*.bat) that relaunches python
+# 60 s after it exits. The scheduled task only STARTS such a loop and returns at once.
+LOOP_SCRIPTS = {
+    "CarHunt Channel Monitor": "run_monitor.bat",
+    "CarHunt Intake Bot": "run_intake_bot.bat",
+    "CarHunt Facebook Service": "run_fb_service.bat",
+}
+
+
+def loops_running(script: str) -> int:
+    """How many cmd.exe restart loops for this script are alive. -1 when it cannot be told."""
+    r = subprocess.run(
+        ["powershell", "-NoProfile", "-Command",
+         "(Get-CimInstance Win32_Process -Filter \"name='cmd.exe'\" | Where-Object "
+         f"{{ $_.CommandLine -like '*{script}*' }} | Measure-Object).Count"],
+        capture_output=True, text=True)
+    try:
+        return int((r.stdout or "").strip())
+    except ValueError:
+        return -1
+
+
+def restart(task_name: str, loops=None, run=None) -> None:
+    """Kill the stuck python process; start the scheduled task only if no loop is alive.
+
+    2026-12-05: this used to run `schtasks /Run` after every kill. The task starts a NEW
+    .bat loop each time while the old loop is still alive and already restarting python, so
+    a service that crashed on startup gained one more loop every watchdog cycle: 330 copies of
+    run_monitor.bat in 28 hours, about 3.8 GB, every one of them crash-looping. Killing python
+    is the restart; the surviving loop brings it back within 60 s.
+    """
     module = {
         "CarHunt Channel Monitor": "telegram_monitor",
         "CarHunt Intake Bot": "intake_bot",
         "CarHunt Facebook Service": "fb_service",
     }[task_name]
-    subprocess.run(
-        ["powershell", "-NoProfile", "-Command",
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True))
+    run(["powershell", "-NoProfile", "-Command",
          "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "
          f"'*{module}*' "
          "} | ForEach-Object { Stop-Process -Id $_.ProcessId -Force "
-         "-ErrorAction SilentlyContinue }"],
-        capture_output=True)
+         "-ErrorAction SilentlyContinue }"])
+    alive = (loops or loops_running)(LOOP_SCRIPTS[task_name])
+    if alive > 0:
+        log(f"{task_name}: {alive} restart loop(s) alive, python killed; not starting another")
+        return
     time.sleep(3)
-    subprocess.run(["schtasks", "/Run", "/TN", task_name], capture_output=True)
+    run(["schtasks", "/Run", "/TN", task_name])
 
 
 def paused() -> bool:
