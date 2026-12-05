@@ -45,6 +45,7 @@ except Exception:
 
 from carhunt import db, prefilter, watches as watchlib
 from carhunt.config import DATA_DIR, PROJECT_ROOT, load_config
+from carhunt.fsutil import write_text_atomic
 
 PAUSE_FLAG = DATA_DIR / "PAUSED"
 STATE = DATA_DIR / "raw_sweep_state.json"
@@ -223,13 +224,11 @@ def main() -> None:
         have = {h["post_id"] for h in merged.get(ident, [])}
         merged.setdefault(ident, []).extend(h for h in hs if h["post_id"] not in have)
 
-    watchlib.RAW_HITS_JSON.write_text(json.dumps(
+    # Atomic, like every state file here: a half-written one reads as "empty",
+    # which means every watch rescanned against all history, or every old hit new.
+    write_text_atomic(watchlib.RAW_HITS_JSON, json.dumps(
         {"generated_at": now(), "last_post_id": max_id, "watch_sig": sig,
-         "hits": merged}, ensure_ascii=False, indent=1), encoding="utf-8")
-    STATE.write_text(json.dumps({"target_last_id": max_id, "watch_last_id": max_id,
-                                "target_vehicle_last_id": max_vid,
-                                "ocr_mark": ocr_mark}),
-                     encoding="utf-8")
+         "hits": merged}, ensure_ascii=False, indent=1))
 
     # --- what is new since the last run ---
     new_lines, new_target, new_watch = [], 0, 0
@@ -262,7 +261,6 @@ def main() -> None:
                     seen.add(pair)
                     new_watch_hits.append((ident, h))
                     new_lines.append(f"WATCH {ident}  post {h['post_id']}  {h['why']}  [registry]")
-    SEEN.write_text(json.dumps(sorted(seen), ensure_ascii=False), encoding="utf-8")
 
     swept = max_id - min(state.get("target_last_id", 0), since)
     log(f"swept up to post {max_id} ({swept} new posts + {len(reocr)} with "
@@ -277,14 +275,30 @@ def main() -> None:
     # them (carhunt/verify.py): the operator gets one Telegram message with
     # the verdicts, and a lead card only for a possible sighting. Until
     # 2026-10-27 every raw hit was alerted unverified; 174 of 175 were noise.
+    #
+    # QUEUE FIRST, remember second. Until 2026-12-05 the hits were written to
+    # raw_sweep_seen.json (and the scan position advanced) before they were
+    # queued, so a failed enqueue or a run killed in between marked them seen
+    # for good and nobody was ever told. Now a hit that could not be queued is
+    # found again by the next sweep: the position does not move.
     verified = {}
     try:
-        from carhunt import notify, verify
+        from carhunt import verify
         if new_target_leads:
             verify.enqueue_target(new_target_leads)
         queued = verify.enqueue(new_watch_hits)
         if queued:
             log(f"  queued {queued} new watch hit(s) for verification")
+    except Exception as e:
+        log(f"QUEUEING FAILED ({type(e).__name__}: {e}); {len(new_lines)} new hit(s) "
+            f"are NOT marked seen and the next sweep finds them again")
+        sys.exit(1)
+    write_text_atomic(STATE, json.dumps({"target_last_id": max_id, "watch_last_id": max_id,
+                                         "target_vehicle_last_id": max_vid,
+                                         "ocr_mark": ocr_mark}))
+    write_text_atomic(SEEN, json.dumps(sorted(seen), ensure_ascii=False))
+    try:
+        from carhunt import notify
         if not args.no_verify:
             verified = verify.run(conn, watches)
             if verified.get("groups") or verified.get("failed"):

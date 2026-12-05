@@ -25,6 +25,7 @@ import json
 import re
 
 from .config import DATA_DIR
+from .gates import _fold
 from .normalize import ARABIC_INDIC, is_plate_shaped, norm_chassis, plate_variants
 
 WATCHES_JSON = DATA_DIR / "watches.json"
@@ -180,8 +181,48 @@ def readings(identifier: str) -> tuple[str, set]:
     """
     runs = plate_variants(identifier)
     if is_plate_shaped(identifier):
-        return "", runs
+        return _chassis_beside_plate(identifier), runs
     return norm_chassis(identifier), runs
+
+
+_CHASSIS_WORD = re.compile(r"^(?:ال)?(?:شاسي[هة]?|شاصي|شاسى)$|^(?:chassis|vin)$", re.I)
+_PLATE_LABEL = re.compile(r"^(?:ال)?لوح[ةه]$")
+_SEPARATORS = re.compile(r"[\s/\\_,،.:|#()\-]+")
+
+
+def _chassis_beside_plate(identifier: str) -> str:
+    """The chassis in an identifier that ALSO gives a plate, or "".
+
+    People fill the one field with both: "شاصي KMHCT41BAFU731942 لوحة 1/12345خ",
+    "رقم الشاسي 731942 رقم اللوحه 9999", "731942 - اللوحة: 12345 خ9". Until
+    2026-12-05 the plate made the whole value plate-shaped and the chassis was
+    thrown away, so such a watch could not match its own full VIN.
+
+    Only a token that cannot be a plate serial is taken, whole and never glued
+    to its neighbours (gluing is the "410199" passport bug `readings` exists to
+    prevent):
+      * Latin letters with 5+ digits, 8+ characters: a VIN or a long fragment;
+      * the number straight after a chassis word (5+ digits);
+      * a run of 6+ digits written before a لوحة label: a Sudanese plate serial
+        has at most 5.
+    """
+    toks = [t for t in _SEPARATORS.split(_fold(identifier)) if t]
+    for t in toks:
+        if (len(t) >= 8 and t.isascii() and t.isalnum() and not t.isdigit()
+                and sum(ch.isdigit() for ch in t) >= 5):
+            return norm_chassis(t)
+    for i, t in enumerate(toks[:-1]):
+        nxt = toks[i + 1]
+        if (_CHASSIS_WORD.match(t) and nxt.isascii() and nxt.isalnum()
+                and sum(ch.isdigit() for ch in nxt) >= 5):
+            return norm_chassis(nxt)
+    for i, t in enumerate(toks):
+        if _PLATE_LABEL.match(t):
+            for b in toks[:i]:
+                if b.isascii() and b.isdigit() and len(b) >= 6:
+                    return b
+            break
+    return ""
 
 
 def distinct_vehicles(watches: list[dict]) -> int:

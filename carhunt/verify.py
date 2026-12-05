@@ -55,6 +55,7 @@ import time
 
 from . import notify, watches as watchlib
 from .config import DATA_DIR, PROJECT_ROOT, load_config
+from .fsutil import write_text_atomic
 
 QUEUE = DATA_DIR / "verify_queue.json"
 LOG = DATA_DIR / "logs" / "verify.log"
@@ -95,7 +96,9 @@ def load_queue() -> list[dict]:
 
 
 def save_queue(items: list[dict]) -> None:
-    QUEUE.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    # atomic: a half-written queue reads as an EMPTY queue, and the hits in it are
+    # already marked seen by the sweep, so nothing would ever queue them again
+    write_text_atomic(QUEUE, json.dumps(items, ensure_ascii=False, indent=1))
 
 
 def enqueue(pairs) -> int:
@@ -137,9 +140,7 @@ def load_leads() -> list[dict]:
 
 
 def save_leads(rows: list[dict]) -> None:
-    tmp = LEADS.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, LEADS)
+    write_text_atomic(LEADS, json.dumps(rows, ensure_ascii=False, indent=1))
 
 
 def _reviewed_rows() -> dict:
@@ -499,9 +500,7 @@ def _append_reviewed(entries: list[dict]) -> None:
         rows = []
     have = {(r.get("identifier"), r.get("post_id")) for r in rows}
     rows += [e for e in entries if (e["identifier"], e["post_id"]) not in have]
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(tmp, path)
+    write_text_atomic(path, json.dumps(rows, ensure_ascii=False, indent=1))
 
 
 def _record(group: list[dict], verdict: dict, ev: dict, applied: str) -> None:
@@ -615,6 +614,27 @@ def _run(conn, watches, dry_run: bool, ask) -> dict:
     todo, later = order[:cfg["max_groups_per_run"]], order[cfg["max_groups_per_run"]:]
     stats["skipped"] = sum(len(g) for _, g in later)
 
+    def checkpoint() -> None:
+        """Write the lead memory and the queue NOW. Until 2026-12-05 both were
+        written once, after the last group: a run killed at group 7 of 12 had
+        already sent its lead cards, and the next run found the queue untouched
+        and the leads unknown, so it asked and sent them again."""
+        if dry_run:
+            return
+        try:
+            save_leads(leads)
+            # Re-read the queue: another process may have QUEUED hits while this
+            # run was reading. Writing back the list loaded at the start would
+            # drop them.
+            now_q = [i for i in load_queue() if key(i) not in done]
+            for i in now_q:
+                if key(i) in attempts:
+                    i["attempts"] = attempts[key(i)]
+            save_queue(now_q)
+        except OSError as e:
+            log(f"checkpoint failed ({e}); it is retried after the next group")
+
+    checkpoint()                                    # the known copies and carried verdicts above
     lines = []
     for (ident, ctx), group in todo:
         watch = by_ident.get(ident) or {"identifier": ident, "note": "", "contact": ""}
@@ -631,6 +651,7 @@ def _run(conn, watches, dry_run: bool, ask) -> dict:
                 done.update(key(g) for g in group)
             else:
                 attempts.update({key(g): n for g in group})
+            checkpoint()
             continue
         stats["groups"] += 1
         done.update(key(g) for g in group)
@@ -641,10 +662,15 @@ def _run(conn, watches, dry_run: bool, ask) -> dict:
         if v in ("own post", "different car") and conf >= cfg["min_confidence"]:
             applied = "reviewed"
             if not dry_run:
-                _append_reviewed([{"identifier": ident, "post_id": g["post_id"], "verdict": v,
-                                   "why_it_hit": g.get("why"),
-                                   "note": f"auto ({verdict['model']}, conf {conf:.2f}): {verdict['reason']}",
-                                   "reviewed": today, "reviewed_by": "claude-auto"} for g in group])
+                try:
+                    _append_reviewed([{"identifier": ident, "post_id": g["post_id"], "verdict": v,
+                                       "why_it_hit": g.get("why"),
+                                       "note": f"auto ({verdict['model']}, conf {conf:.2f}): {verdict['reason']}",
+                                       "reviewed": today, "reviewed_by": "claude-auto"} for g in group])
+                except OSError as e:                # file held open: judge it again next run
+                    log(f"could not store the verdict for {ident} post {group[0]['post_id']}: {e}")
+                    done.difference_update(key(g) for g in group)
+                    continue
             stats["reviewed"] += len(group)
         elif v == "possible sighting":
             applied = "lead"
@@ -680,18 +706,13 @@ def _run(conn, watches, dry_run: bool, ask) -> dict:
                      f"{v} conf {conf:.2f}\n   {verdict['reason']}\n   {url}")
         log(f"{applied}: {ident} post {group[0]['post_id']} x{len(group)} -> {v} ({conf:.2f}) "
             f"{verdict['reason'][:120]}")
+        checkpoint()
         if not dry_run:
-            _record(group, verdict, ev, applied)
+            try:
+                _record(group, verdict, ev, applied)
+            except OSError as e:
+                log(f"verdict log not written: {e}")
 
-    if not dry_run:
-        save_leads(leads)
-        # Re-read the queue: another process may have QUEUED hits while this run
-        # was reading. Writing back the list loaded at the start would drop them.
-        now_q = [i for i in load_queue() if key(i) not in done]
-        for i in now_q:
-            if key(i) in attempts:
-                i["attempts"] = attempts[key(i)]
-        save_queue(now_q)
     if lines:
         head = f"CarHunt verification · {stats['groups']} hit group(s) read"
         if dry_run:
@@ -756,7 +777,7 @@ def enqueue_target(leads) -> int:
                       "attempts": 0})
         have.add(pid)
         added += 1
-    TARGET_QUEUE.write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    write_text_atomic(TARGET_QUEUE, json.dumps(items, ensure_ascii=False, indent=1))
     return added
 
 
@@ -919,6 +940,7 @@ def run_target(conn, car: dict | None = None, dry_run: bool = False, ask=None) -
     if not items:
         return stats
     lines, remaining = [], []
+    handled = {int(i["post_id"]) for i in items}
     for item in items:
         try:
             photos = _photos(conn, item["post_id"])
@@ -946,7 +968,11 @@ def run_target(conn, car: dict | None = None, dry_run: bool = False, ask=None) -
         if not dry_run:
             _write_eye_check(item["post_id"], check)
     if not dry_run:
-        TARGET_QUEUE.write_text(json.dumps(remaining, ensure_ascii=False, indent=1), encoding="utf-8")
+        # Re-read: the scoring lane may have queued a lead on the family's car
+        # while these were being read (minutes). Writing back only what this run
+        # loaded dropped it.
+        late = [i for i in _load(TARGET_QUEUE) if int(i["post_id"]) not in handled]
+        write_text_atomic(TARGET_QUEUE, json.dumps(remaining + late, ensure_ascii=False, indent=1))
     if lines:
         text = ("CarHunt · YOUR CAR · automatic reading of " + str(len(lines)) + " lead(s)\n"
                 "Advice only: every lead stays open until you decide.\n\n" + "\n\n".join(lines))
