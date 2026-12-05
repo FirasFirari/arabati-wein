@@ -446,7 +446,7 @@ RESCAN_SQL = """
 SELECT p.id FROM posts p
 WHERE EXISTS (SELECT 1 FROM media m WHERE m.post_id = p.id)
   AND (p.source LIKE 'facebook:%' OR p.source IN
-       ('telegram:ftshly', 'telegram:losscarsudan', 'telegram:sudan_car',
+       ('telegram:ftshly', 'telegram:losscarsudan', 'telegram:sudan_car', 'telegram:fteshcar',
         'telegram:alixxcar2020'))
   AND COALESCE(json_extract(p.verdict, '$.tier'), 'none') IN
       ('batch_screen', 'screen', 'prefiltered', 'none', 'duplicate')

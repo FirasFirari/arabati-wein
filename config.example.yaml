@@ -209,7 +209,7 @@ telegram:
   #   - "@sudancarsale"
   #   - "https://t.me/some_channel"
   channels:
-    - "@sudan_car"      # فتش عربيتك — 11K subs, lost-vehicle search engine + sudan-car.vercel.app
+    - "@fteshcar"       # فتش عربيتك — 12.2K subs, lost-vehicle search engine + sudan-car.vercel.app. Was @sudan_car until the handle changed about 2026-12-02; posts before that are stored as telegram:sudan_car
     - "@losscarsudan"   # عربات مفقودة في السودان — 2.4K subs
     - "@arbatsudank"    # عرض عربات السودان
     - "@alixxcar2020"   # تسويق عربات السودان
