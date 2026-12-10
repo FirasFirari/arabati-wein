@@ -1,4 +1,114 @@
 {
+  "version": "v1.1.0",
+  "entity": {
+    "type": "individual",
+    "role": "owner",
+    "name": "Firas Mohammed",
+    "email": "__CONTACT__",
+    "description": "Sudanese developer who built and runs Arabati Wein, a free public registry of vehicles looted or lost in the Sudan war, with his family. The project has no legal entity of its own; Open Source Europe is its fiscal host and receives and holds all funds.",
+    "webpageUrl": {
+      "url": "https://mycarsd.online/support.html"
+    }
+  },
+  "projects": [
+    {
+      "guid": "arabati-wein",
+      "name": "Arabati Wein",
+      "description": "Free, Arabic-first, open-source registry of vehicles looted or lost in the Sudan war. It collects the recovery lists that police committees and community groups publish as photographs and text, reads them, checks every chassis and plate number against its source, and publishes one searchable record per vehicle. Families search free by chassis or plate and can register a standing watch. Live figures: https://mycarsd.online/stats.json",
+      "webpageUrl": {
+        "url": "https://mycarsd.online"
+      },
+      "repositoryUrl": {
+        "url": "https://github.com/FirasFirari/arabati-wein",
+        "wellKnown": "https://github.com/FirasFirari/arabati-wein/blob/main/.well-known/funding-manifest-urls"
+      },
+      "licenses": [
+        "spdx:Apache-2.0"
+      ],
+      "tags": [
+        "humanitarian",
+        "civic-tech",
+        "open-data",
+        "ocr",
+        "arabic",
+        "search",
+        "data-extraction",
+        "python",
+        "sudan",
+        "public-good"
+      ]
+    }
+  ],
+  "funding": {
+    "channels": [
+      {
+        "guid": "open-collective",
+        "type": "payment-provider",
+        "address": "https://opencollective.com/arabeti-ween",
+        "description": "Open Collective, fiscal host Open Source Europe. Funds are held in EUR; contributions in other currencies are accepted."
+      }
+    ],
+    "plans": [
+      {
+        "guid": "never-offline",
+        "status": "active",
+        "name": "Never offline",
+        "description": "Cloud server for the collectors, the hourly watch check and daily processing, with monitoring and backups, for two years.",
+        "amount": 3000,
+        "currency": "USD",
+        "frequency": "one-time",
+        "channels": [
+          "open-collective"
+        ]
+      },
+      {
+        "guid": "same-day-registry",
+        "status": "active",
+        "name": "Same-day registry",
+        "description": "Processing that keeps pace with intake, every new photo read, WhatsApp and Telegram search bots, a low-data version of the site.",
+        "amount": 10000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "open-collective"
+        ]
+      },
+      {
+        "guid": "people-on-the-ground",
+        "status": "active",
+        "name": "People on the ground",
+        "description": "Part-time Sudanese Arabic community lead for twelve months, a verified directory of official collection sites, direct intake from recovery groups.",
+        "amount": 25000,
+        "currency": "USD",
+        "frequency": "yearly",
+        "channels": [
+          "open-collective"
+        ]
+      },
+      {
+        "guid": "any-amount",
+        "status": "active",
+        "name": "Any amount",
+        "description": "One-time or monthly contribution of any size.",
+        "amount": 0,
+        "currency": "USD",
+        "frequency": "other",
+        "channels": [
+          "open-collective"
+        ]
+      }
+    ],
+    "history": [
+      {
+        "year": 2026,
+        "income": 0,
+        "expenses": 200,
+        "taxes": 0,
+        "currency": "USD",
+        "description": "No outside funding received. Under US$200 of running costs, paid by the founder."
+      }
+    ]
+  },
   "schema": 1,
   "project": "Arabati Wein (عربتي وين؟)",
   "url": "https://mycarsd.online",
