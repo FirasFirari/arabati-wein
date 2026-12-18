@@ -464,3 +464,12 @@ cloudflare:
   account_id: ""
   pages_project: ""
   data_host: ""
+
+# Owners who never registered (carhunt/lostfound.py): their own "my car is
+# missing" posts and comments, matched against the found lists. The daily lane
+# recomputes the candidates and has headless Claude read the best few (the
+# subscription login, like `verify`); the operator gets one Telegram line on a
+# new match. Nothing is ever sent to an owner. OFF unless enabled here.
+lostfound:
+  enabled: false
+  verify_per_run: 10

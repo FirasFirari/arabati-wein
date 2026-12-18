@@ -450,8 +450,12 @@ SCHEMA = json.dumps({
     "required": ["verdict", "confidence", "reason"]})
 
 
-def ask_claude(ev: dict, cfg: dict) -> dict:
+def ask_claude(ev: dict, cfg: dict, prompt: str | None = None, schema: str | None = None,
+               verdicts=None) -> dict:
     """One headless `claude -p` call, prompt on stdin, structured JSON back.
+
+    `prompt` / `schema` / `verdicts` default to the watch-hit question; another
+    reader (carhunt/lostfound.py) passes its own and gets the same call.
 
     Prompt goes over STDIN: the launcher is claude.cmd, so an argv prompt would
     pass through cmd.exe's 8 KB limit. The API key is stripped from the
@@ -468,10 +472,11 @@ def ask_claude(ev: dict, cfg: dict) -> dict:
     env = {k: v for k, v in os.environ.items()
            if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
                         "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")}
-    prompt = PROMPT + json.dumps(ev, ensure_ascii=False, indent=1)
+    verdicts = verdicts or VERDICTS_OK
+    prompt = (prompt or PROMPT) + json.dumps(ev, ensure_ascii=False, indent=1)
     r = subprocess.run([exe, "-p", "--output-format", "json", "--model", cfg["model"],
-                        "--tools", "", "--json-schema", SCHEMA, "--no-session-persistence",
-                        *LEAN_FLAGS],
+                        "--tools", "", "--json-schema", schema or SCHEMA,
+                        "--no-session-persistence", *LEAN_FLAGS],
                        input=prompt, capture_output=True, text=True, encoding="utf-8",
                        errors="replace", env=env, cwd=PROJECT_ROOT, timeout=cfg["timeout_s"],
                        creationflags=NO_WINDOW)
@@ -482,7 +487,7 @@ def ask_claude(ev: dict, cfg: dict) -> dict:
     if not so:
         m = re.search(r"\{.*\}", out.get("result") or "", re.S)
         so = json.loads(m.group(0)) if m else None
-    if not so or so.get("verdict") not in VERDICTS_OK:
+    if not so or so.get("verdict") not in verdicts:
         raise RuntimeError(f"no usable verdict in: {(out.get('result') or '')[:200]}")
     so["confidence"] = float(so.get("confidence") or 0)
     so["reason"] = (so.get("reason") or "")[:400]

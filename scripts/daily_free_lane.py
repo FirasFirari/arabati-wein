@@ -193,11 +193,44 @@ def main() -> int:
     mismatches = reconcile(before)
     steps["raw sweep"] = run("raw sweep", ["scripts/raw_sweep.py", "--fetch", "--db-scan"])
 
+    # Two steps that only ever TELL the operator something, so neither can
+    # fail the lane: owners' own lost posts matched against the found lists
+    # (carhunt/lostfound.py; OFF unless config.yaml says
+    # `lostfound: {enabled: true}`), and leads owed their one follow-up
+    # (carhunt/leadlog.py; a no-op while the ledger is empty).
+    extras: dict[str, int | str] = {}
+
+    def extra(label: str, args_for) -> None:
+        """Whatever goes wrong in an extra (a bad setting, a launch that
+        fails) is written down and the lane still finishes."""
+        if (DATA / "PAUSED").exists():
+            return
+        try:
+            extras[label] = run(label, args_for())
+        except Exception as e:
+            extras[label] = f"not run: {e!r}"
+            log(f"--- {label} NOT RUN: {e!r}")
+
+    def owner_posts_args() -> list[str]:
+        n = (load_config().get("lostfound") or {}).get("verify_per_run")
+        return ["scripts/lost_found.py", "--scan", "--verify",
+                str(10 if n is None else max(0, int(n))), "--notify"]
+
+    try:
+        lostfound_on = bool((load_config().get("lostfound") or {}).get("enabled"))
+    except Exception as e:
+        lostfound_on = False
+        log(f"--- owner posts NOT RUN: config unreadable: {e!r}")
+    if lostfound_on:
+        extra("owner posts", owner_posts_args)
+    extra("lead follow-ups", lambda: ["-m", "carhunt.leadlog", "remind"])
+
     failed = {k: v for k, v in steps.items() if v != 0}
     gem_failed = {k: v for k, v in failed.items() if k in gemini_steps}
     summary = (f"{len(before)} unscored at start; steps " +
                ", ".join(f"{k}={v}" for k, v in steps.items()) +
-               f"; reconcile mismatches {mismatches}")
+               f"; reconcile mismatches {mismatches}" +
+               (f"; extras {extras}" if extras else ""))
     deadman.ping("gemini-scoring", not gem_failed and bool(gemini_steps),
                  "; ".join(f"{k} exit {v}" for k, v in gem_failed.items()) or "ok")
     ok = not failed and mismatches == 0

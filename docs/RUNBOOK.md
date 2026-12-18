@@ -119,6 +119,55 @@ changes the score or closes the lead; you decide. Queue one by hand with
 `python -m carhunt.verify --queue-post <id>`; add `--dry-run` to read without
 writing or sending.
 
+### Owners who never registered
+
+Most owners never find the form: they write their chassis as a comment under a
+"send us your chassis" post, or as a short "مفقود" post of their own.
+`carhunt/lostfound.py` reads those as claims and looks for the same number in
+the BODY of a found list (exact stored chassis of 6+ characters, model not
+contradicting, no standing watch already).
+
+```powershell
+python scripts\lost_found.py --scan            # recompute the candidates (about a minute)
+python scripts\lost_found.py --verify 10       # headless Claude reads the best 10 unread
+python scripts\lost_found.py --report          # matches to act on, with a reply draft each
+python scripts\lost_found.py --report --all    # every candidate and its verdict
+python scripts\lost_found.py --show <chassis>   # everything one candidate holds, with post ids
+python scripts\lost_found.py --mark <chassis> "different car" --note "why"
+python scripts\lost_found.py --mark <chassis> match --pair <owner post>:<found post>
+python scripts\lost_found.py --told <chassis>  # a PERSON told the owner: enters the lead ledger
+```
+
+A match is a **possibility, never a sighting**: open both posts before anyone
+is told. A match is given to NAMED PAIRS, one owner post with one post of a
+list: the report and the reply draft show and link those posts and nothing
+else (not a newer copy of the line, not another person who wrote the same
+number). Any other `--mark` verdict covers everything `--show` prints. A
+machine reading never replaces a person's verdict on the same evidence and
+never approves a list or an owner post a person rejected. `--told` works only
+on a match; if it fails halfway, running it again finishes it. Nothing here contacts anybody; whether and how an owner who never
+registered is told is the owner's decision each time. The daily lane runs
+`--scan --verify N --notify` when `lostfound.enabled` is true in config.yaml.
+
+### After a lead is sent: the ledger and the one follow-up
+
+Every lead given to a person is logged, so its outcome is known instead of
+hoped for (`carhunt/leadlog.py`, `data/lead_log.json`):
+
+```powershell
+python -m carhunt.leadlog sent <ident> --strength strong --post <id> --source "list name"
+python -m carhunt.leadlog reply <ident> --note "contacting the publisher"
+python -m carhunt.leadlog outcome <ident> recovered --paid yes     # also closes the watch
+python -m carhunt.leadlog outcome <ident> not_theirs --note "a pickup"
+python -m carhunt.leadlog due                   # who is owed the follow-up, with the draft
+python -m carhunt.leadlog followed <ident>      # after a person sent it
+python -m carhunt.leadlog stats                 # the funnel
+```
+
+Seven days with no outcome: ONE follow-up is due (the daily lane tells the
+operator once, identifiers only; a person sends the draft). There is never a
+second one: fourteen silent days after it the lead ends as `no_reply`.
+
 ## Publishing the site
 
 ```powershell
